@@ -1,0 +1,17 @@
+# Generated
+/build/
+/nesemu
+
+# Compiled artifacts
+*.o
+*.d
+*.a
+*.so
+
+# Emacs and VSCode files
+*~
+*.vscode/
+
+# OS shenanigans
+.DS_Store
+Thumbs.db
