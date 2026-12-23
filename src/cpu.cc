@@ -2,6 +2,17 @@
 
 Instruction lookup[256];
 
+uint8_t CPU::GetFlag(Flags flag) {
+    return (SR & flag) ? 1 : 0;
+}
+
+void CPU::SetFlag(Flags flag, bool value) {
+    if (value)
+        SR = SR | flag;
+    else
+        SR = (SR & ~flag);
+}
+
 void CPU::ConnectBus(Bus *b)
 {
     bus = b;
@@ -17,7 +28,9 @@ void CPU::Clock()
         uint8_t extracycle_1 = (this->*ins.addrmode)();
         uint8_t extracycle_2 = (this->*ins.operate)();
 
-        if (extracycle_1 && extracycle_2)
+        if (ins.addrmode == &CPU::REL)
+            cycles += extracycle_1 + extracycle_2;
+        else if (extracycle_1 && extracycle_2)
             cycles++;
     }
 
@@ -126,6 +139,497 @@ uint8_t CPU::ZPX()
 uint8_t CPU::ZPY()
 {
     addr_abs = uint8_t(bus->Read(PC++) + Y);
+    return 0;
+}
+
+uint8_t CPU::ADC()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint16_t result = A + m + GetFlag(C);
+    SetFlag(C, result & 0xFF00);
+    SetFlag(Z, (result & 0x00FF) == 0);
+    SetFlag(N, result & 0x0080);
+    SetFlag(V, (~(A ^ m) & (A ^ result)) & 0x0080);
+    A = result & 0x00FF;
+    return 1;
+}
+
+uint8_t CPU::AND()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint8_t result = A & m;
+
+    SetFlag(Z, result == 0);
+    SetFlag(N, result & 0x80);
+
+    A = result;
+    return 1;
+}
+
+uint8_t CPU::ASL()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint16_t result = m << 1;
+
+    SetFlag(C, result & 0xFF00);
+    SetFlag(Z, (result & 0x00FF) == 0);
+    SetFlag(N, result & 0x0080);
+
+    bus->Write(addr_abs, result & 0x00FF);
+    return 0;
+}
+
+/* @Note on branching.  We already handled the signed case and used addr_abs to
+ * resolve calculations.  Yes, This also made me adjust the Fetch Decode Execute
+ * cycle logic for cycle calculations */
+uint8_t CPU::BCC()
+{
+    if (GetFlag(C) == 0) {
+        PC = addr_abs;
+        return 1;
+    }
+    
+    return 0;
+}
+
+uint8_t CPU::BCS()
+{
+    if (GetFlag(C) == 1) {
+        PC = addr_abs;
+        return 1;
+    }
+
+    return 0;
+}
+
+uint8_t CPU::BEQ()
+{
+    if (GetFlag(Z) == 1) {
+        PC = addr_abs;
+        return 1;
+    }
+
+    return 0;
+}
+
+uint8_t CPU::BIT()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint8_t result = A & m;
+
+    SetFlag(Z, result == 0);
+    SetFlag(N, (m & 0x80));
+    SetFlag(V, (m & 0x40));
+
+    return 0;
+}
+
+uint8_t CPU::BMI()
+{
+    if (GetFlag(N) == 1) {
+        PC = addr_abs;
+        return 1;
+    }
+
+    return 0;
+}
+
+uint8_t CPU::BNE()
+{
+    if (GetFlag(Z) == 0) {
+        PC = addr_abs;
+        return 1;
+    }
+
+    return 0;
+}
+
+uint8_t CPU::BPL()
+{
+    if (GetFlag(N) == 0) {
+        PC = addr_abs;
+        return 1;
+    }
+
+    return 0;
+}
+
+// @Implement Break 
+uint8_t CPU::BRK()
+{
+    return 0;
+}
+
+uint8_t CPU::BVC()
+{
+    if (GetFlag(V) == 0) {
+        PC = addr_abs;
+        return 1;
+    }
+
+    return 0;
+}
+
+uint8_t CPU::BVS()
+{
+    if (GetFlag(V) == 1) {
+        PC = addr_abs;
+        return 1;
+    }
+
+    return 0;
+}
+
+uint8_t CPU::CLC()
+{
+    SetFlag(C, 0);
+    return 0;
+}
+
+uint8_t CPU::CLD()
+{
+    SetFlag(D, 0);
+    return 0;
+}
+
+uint8_t CPU::CLI()
+{
+    SetFlag(I, 0);
+    return 0;
+}
+
+uint8_t CPU::CLV()
+{
+    SetFlag(O, 0);
+    return 0;
+}
+
+uint8_t CPU::CMP()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint8_t result = A - m;
+
+    SetFlag(Z, result == 0);
+    SetFlag(N, result & 0x80);
+    SetFlag(C, A >= m);
+    
+    return 0;
+}
+
+uint8_t CPU::CPX()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint8_t result = X - m;
+
+    SetFlag(Z, result == 0);
+    SetFlag(N, result & 0x80);
+    SetFlag(C, X >= m);
+    
+    return 0;
+}
+
+uint8_t CPU::CPY()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint8_t result = Y - m;
+
+    SetFlag(Z, result == 0);
+    SetFlag(N, result & 0x80);
+    SetFlag(C, Y >= m);
+    
+    return 0;
+}
+
+uint8_t CPU::DEC()
+{
+    uint8_t m = bus->Read(addr_abs);
+    bus->Write(addr_abs, --m);
+
+    SetFlag(Z, m == 0);
+    SetFlag(N, m & 0x80);
+    
+    return 0;
+}
+
+uint8_t CPU::DEX()
+{
+    X = X - 1;
+    SetFlag(Z, X == 0);
+    SetFlag(N, X & 0x80);
+    
+    return 0;
+}
+
+uint8_t CPU::DEY()
+{
+    Y = Y - 1;
+    SetFlag(Z, Y == 0);
+    SetFlag(N, Y & 0x80);
+    
+    return 0;
+}
+
+uint8_t CPU::EOR()
+{
+    uint8_t m = bus->Read(addr_abs);
+    A = A ^ m;
+    SetFlag(Z, A == 0);
+    SetFlag(N, A & 0x80);
+
+    return 1;
+}
+
+uint8_t CPU::INC()
+{
+    uint8_t m = bus->Read(addr_abs);
+    bus->Write(addr_abs, ++m);
+    SetFlag(Z, m == 0);
+    SetFlag(N, m & 0x80);
+    return 0;
+}
+
+uint8_t CPU::INX()
+{
+    X = X + 1;
+    SetFlag(Z, X == 0);
+    SetFlag(N, X & 0x80);
+    return 0;
+}
+
+uint8_t CPU::INY()
+{
+    Y = Y + 1;
+    SetFlag(Z, X == 0);
+    SetFlag(N, X & 0x80);
+    return 0;
+}
+
+uint8_t CPU::JMP()
+{
+    PC = addr_abs;
+    return 0;
+}
+
+// @Implement JSR
+uint8_t CPU::JSR()
+{
+    return 0;
+}
+
+uint8_t CPU::LDA()
+{
+    uint8_t m = bus->Read(addr_abs);
+    A = m;
+    SetFlag(Z, A == 0);
+    SetFlag(N, A & 0x80);
+    return 1;
+}
+
+uint8_t CPU::LDX()
+{
+    uint8_t m = bus->Read(addr_abs);
+    X = m;
+    SetFlag(Z, X == 0);
+    SetFlag(N, X & 0x80);
+    return 1;
+}
+
+uint8_t CPU::LDY()
+{
+    uint8_t m = bus->Read(addr_abs);
+    Y = m;
+    SetFlag(Z, Y == 0);
+    SetFlag(N, Y & 0x80);
+    return 1;
+}
+
+uint8_t CPU::LSR()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint8_t result = m >> 1;
+
+    SetFlag(C, m & 0x01);
+    SetFlag(Z, result == 0);
+    SetFlag(N, 0);
+
+    bus->Write(addr_abs, result);
+    return 0;
+}
+
+uint8_t CPU::NOP()
+{
+    return 0;
+}
+
+uint8_t CPU::ORA()
+{
+    uint8_t m = bus->Read(addr_abs);
+    A = A | m;
+    SetFlag(Z, A == 0);
+    SetFlag(N, A & 0x80);
+    return 1;
+}
+
+// @Implemente PHA
+uint8_t CPU::PHA()
+{
+    return 0;
+}
+
+// @Implemente PHP
+uint8_t CPU::PHP()
+{
+    return 0;
+}
+
+// @Implemente PLA
+uint8_t CPU::PLA()
+{
+    return 0;
+}
+
+// @Implemente PLP
+uint8_t CPU::PLP()
+{
+    return 0;
+}
+
+uint8_t CPU::ROL()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint16_t result = (m << 1) | GetFlag(C);
+
+    SetFlag(C, result & 0xFF00);
+    SetFlag(Z, (result & 0x00FF) == 0);
+    SetFlag(N, result & 0x0080);
+
+    bus->Write(addr_abs, result & 0x00FF);
+    return 0;
+}
+
+uint8_t CPU::ROR()
+{
+    uint8_t m = bus->Read(addr_abs);
+    uint16_t result = (GetFlag(C) << 7) | (m >> 1);
+
+    SetFlag(C, m & 0x01);
+    SetFlag(Z, result == 0);
+    SetFlag(N, result & 0x80);
+
+    bus->Write(addr_abs, result);
+    return 0;
+}
+
+// @Implement RTI
+uint8_t CPU::RTI()
+{
+    return 0;
+}
+
+// @Implement RTS
+uint8_t CPU::RTS()
+{
+    return 0;
+}
+
+uint8_t CPU::SBC()
+{
+    uint8_t m = bus->Read(addr_abs) ^ 0xFF;
+    uint16_t result = A + m + GetFlag(C);
+
+    SetFlag(C, result & 0xFF00);
+    SetFlag(Z, (result & 0x00FF) == 0);
+    SetFlag(V, (result ^ A) & (result ^ m) & 0x0080);
+    SetFlag(N, result & 0x0080);
+
+    A = result & 0x00FF;
+    return 1;
+}
+
+uint8_t CPU::SEC()
+{
+    SetFlag(C, 1);
+    return 0;
+}
+
+uint8_t CPU::SED()
+{
+    SetFlag(D, 1);
+    return 0;
+}
+
+uint8_t CPU::SEI()
+{
+    SetFlag(I, 1);
+    return 0;
+}
+
+uint8_t CPU::STA()
+{
+    bus->Write(addr_abs, A);
+    return 0;
+}
+
+uint8_t CPU::STX()
+{
+    bus->Write(addr_abs, X);
+    return 0;
+}
+
+uint8_t CPU::STY()
+{
+    bus->Write(addr_abs, Y);
+    return 0;
+}
+
+uint8_t CPU::TAX()
+{
+    X = A;
+    SetFlag(Z, X == 0);
+    SetFlag(N, X & 0x80);
+    return 0;
+}
+
+uint8_t CPU::TAY()
+{
+    Y = A;
+    SetFlag(Z, Y == 0);
+    SetFlag(N, Y & 0x80);
+    return 0;
+}
+
+uint8_t CPU::TSX()
+{
+    X = SP;
+    SetFlag(Z, X == 0);
+    SetFlag(N, X & 0x80);
+    return 0;
+}
+
+uint8_t CPU::TXA()
+{
+    A = X;
+    SetFlag(Z, A == 0);
+    SetFlag(N, A & 0x80);
+    return 0;
+}
+
+uint8_t CPU::TXS()
+{
+    SP = X;
+    return 0;
+}
+
+uint8_t CPU::TYA()
+{
+    A = Y;
+    SetFlag(Z, A == 0);
+    SetFlag(N, A & 0x80);
+    return 0;
+}
+
+uint8_t CPU::XXX()
+{
     return 0;
 }
 

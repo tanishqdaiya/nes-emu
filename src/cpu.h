@@ -3,6 +3,17 @@
 
 #include "bus.h"
 
+enum Flags {
+    C = (1 << 0),
+    Z = (1 << 1),
+    I = (1 << 2),
+    D = (1 << 3),
+    B = (1 << 4),
+    O = (1 << 5),
+    V = (1 << 6),
+    N = (1 << 7)
+};
+
 class CPU {
     uint8_t A;
     uint8_t X;
@@ -23,6 +34,10 @@ public:
     void ConnectBus(Bus *b);
     void InitializeLookup();
     void Clock();
+
+private:
+    uint8_t GetFlag(Flags flag);
+    void SetFlag(Flags flag, bool value);
 
 private:
     // addressing modes
