@@ -24,6 +24,111 @@ void CPU::Clock()
     cycles--;
 }
 
+uint8_t CPU::ABS()
+{
+    uint8_t lo = bus->Read(PC++);
+    uint8_t hi = bus->Read(PC++);
+    addr_abs = (hi << 8) | lo;
+    return 0;
+}
+
+uint8_t CPU::ABX()
+{
+    uint8_t lo = bus->Read(PC++);
+    uint8_t hi = bus->Read(PC++);
+    uint16_t base = (hi << 8) | lo;
+    addr_abs = base + X;
+    return (addr_abs & 0xFF00) != (base & 0xFF00);
+}
+
+uint8_t CPU::ABY()
+{
+    uint8_t lo = bus->Read(PC++);
+    uint8_t hi = bus->Read(PC++);
+    uint16_t base = (hi << 8) | lo;
+    addr_abs = base + Y;
+    return (addr_abs & 0xFF00) != (base & 0xFF00);
+}
+
+uint8_t CPU::IMP()
+{
+    return 0;
+}
+
+uint8_t CPU::IMM()
+{
+    addr_abs = PC++;
+    return 0;
+}
+
+uint8_t CPU::IND()
+{
+    uint8_t lo = bus->Read(PC++);
+    uint8_t hi = bus->Read(PC++);
+
+    uint16_t ptr = (hi << 8) | lo;
+
+    uint8_t tlo = bus->Read(ptr);
+
+    // the NMOS 6502 page-wrap bug
+    uint8_t thi = bus->Read((ptr & 0xFF00) | uint8_t(ptr + 1));
+    
+    addr_abs = (uint16_t(thi) << 8) | tlo;
+
+    return 0;
+}
+
+uint8_t CPU::IZX()
+{
+    uint8_t t = bus->Read(PC++);
+
+    uint8_t lo = bus->Read(uint8_t(t + X));
+    uint8_t hi = bus->Read(uint8_t(t + X + 1));
+    addr_abs = (uint16_t(hi) << 8) | lo;
+
+    return 0;
+}
+
+uint8_t CPU::IZY()
+{
+    uint8_t t = bus->Read(PC++);
+
+    uint8_t lo = bus->Read(t);
+    uint8_t hi = bus->Read(uint8_t(t + 1));
+
+    uint16_t base = (uint16_t(hi) << 8) | lo;
+    addr_abs = base + Y;
+
+    return (addr_abs & 0xFF00) != (base & 0xFF00);
+}
+
+uint8_t CPU::REL()
+{
+    uint16_t off = bus->Read(PC++);
+    if (off & 0x80) // if signed
+        off |= 0xFF00; // convert
+    addr_abs = PC + off;
+    return 0;
+}
+
+uint8_t CPU::ZP0()
+{
+    addr_abs = bus->Read(PC++);
+    return 0;
+}
+
+uint8_t CPU::ZPX()
+{
+    addr_abs = uint8_t(bus->Read(PC++) + X);
+    return 0;
+}
+
+uint8_t CPU::ZPY()
+{
+    addr_abs = uint8_t(bus->Read(PC++) + Y);
+    return 0;
+}
+
 void CPU::InitializeLookup()
 {
     for (int i = 0; i < 256; ++i)
