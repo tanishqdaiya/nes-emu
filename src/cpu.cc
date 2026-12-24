@@ -13,6 +13,18 @@ void CPU::SetFlag(Flags flag, bool value) {
         SR = (SR & ~flag);
 }
 
+void CPU::Push(uint8_t data)
+{
+    bus->Write(0x0100 + SP, data);
+    SP--;
+}
+
+uint8_t CPU::Pop()
+{
+    SP++;
+    return bus->Read(0x0100 + SP);
+}
+
 void CPU::ConnectBus(Bus *b)
 {
     bus = b;
@@ -29,7 +41,7 @@ void CPU::Clock()
         uint8_t extracycle_2 = (this->*ins.operate)();
 
         if (ins.addrmode == &CPU::REL)
-            cycles += extracycle_1 + extracycle_2;
+            cycles += extracycle_2;
         else if (extracycle_1 && extracycle_2)
             cycles++;
     }
@@ -61,6 +73,11 @@ uint8_t CPU::ABY()
     uint16_t base = (hi << 8) | lo;
     addr_abs = base + Y;
     return (addr_abs & 0xFF00) != (base & 0xFF00);
+}
+
+uint8_t CPU::ACC()
+{
+    return 0;
 }
 
 uint8_t CPU::IMP()
@@ -168,14 +185,19 @@ uint8_t CPU::AND()
 
 uint8_t CPU::ASL()
 {
-    uint8_t m = bus->Read(addr_abs);
+    uint8_t m = (opcode == 0x0A) ? A : bus->Read(addr_abs);
     uint16_t result = m << 1;
 
     SetFlag(C, result & 0xFF00);
     SetFlag(Z, (result & 0x00FF) == 0);
     SetFlag(N, result & 0x0080);
 
-    bus->Write(addr_abs, result & 0x00FF);
+    // @Think if this is the right way to do things
+    if (opcode == 0x0A)
+        A = result & 0x00FF;
+    else
+        bus->Write(addr_abs, result & 0x00FF);
+    
     return 0;
 }
 
@@ -185,8 +207,9 @@ uint8_t CPU::ASL()
 uint8_t CPU::BCC()
 {
     if (GetFlag(C) == 0) {
+        uint16_t old_pc = PC;
         PC = addr_abs;
-        return 1;
+        return 1 + ((old_pc & 0xFF00) != (PC & 0xFF00));
     }
     
     return 0;
@@ -195,8 +218,9 @@ uint8_t CPU::BCC()
 uint8_t CPU::BCS()
 {
     if (GetFlag(C) == 1) {
+        uint16_t old_pc = PC;
         PC = addr_abs;
-        return 1;
+        return 1 + ((old_pc & 0xFF00) != (PC & 0xFF00));
     }
 
     return 0;
@@ -205,8 +229,9 @@ uint8_t CPU::BCS()
 uint8_t CPU::BEQ()
 {
     if (GetFlag(Z) == 1) {
+        uint16_t old_pc = PC;
         PC = addr_abs;
-        return 1;
+        return 1 + ((old_pc & 0xFF00) != (PC & 0xFF00));
     }
 
     return 0;
@@ -227,8 +252,9 @@ uint8_t CPU::BIT()
 uint8_t CPU::BMI()
 {
     if (GetFlag(N) == 1) {
+        uint16_t old_pc = PC;
         PC = addr_abs;
-        return 1;
+        return 1 + ((old_pc & 0xFF00) != (PC & 0xFF00));
     }
 
     return 0;
@@ -237,8 +263,9 @@ uint8_t CPU::BMI()
 uint8_t CPU::BNE()
 {
     if (GetFlag(Z) == 0) {
+        uint16_t old_pc = PC;
         PC = addr_abs;
-        return 1;
+        return 1 + ((old_pc & 0xFF00) != (PC & 0xFF00));
     }
 
     return 0;
@@ -247,24 +274,41 @@ uint8_t CPU::BNE()
 uint8_t CPU::BPL()
 {
     if (GetFlag(N) == 0) {
+        uint16_t old_pc = PC;
         PC = addr_abs;
-        return 1;
+        return 1 + ((old_pc & 0xFF00) != (PC & 0xFF00));
     }
 
     return 0;
 }
 
-// @Implement Break 
 uint8_t CPU::BRK()
 {
+    PC++; // skip padding
+
+    SetFlag(B, 1);
+    SetFlag(O, 1);
+
+    Push(PC >> 8);
+    Push(PC & 0x00FF);
+    Push(SR | B | O);
+
+    SetFlag(B, 0);
+    SetFlag(I, 1);
+
+    uint8_t lo = bus->Read(0xFFFE);
+    uint8_t hi = bus->Read(0xFFFF);
+    PC = (hi << 8) | lo;
+    
     return 0;
 }
 
 uint8_t CPU::BVC()
 {
     if (GetFlag(V) == 0) {
+        uint16_t old_pc = PC;
         PC = addr_abs;
-        return 1;
+        return 1 + ((old_pc & 0xFF00) != (PC & 0xFF00));
     }
 
     return 0;
@@ -273,8 +317,9 @@ uint8_t CPU::BVC()
 uint8_t CPU::BVS()
 {
     if (GetFlag(V) == 1) {
+        uint16_t old_pc = PC;
         PC = addr_abs;
-        return 1;
+        return 1 + ((old_pc & 0xFF00) != (PC & 0xFF00));
     }
 
     return 0;
@@ -313,7 +358,7 @@ uint8_t CPU::CMP()
     SetFlag(N, result & 0x80);
     SetFlag(C, A >= m);
     
-    return 0;
+    return 1;
 }
 
 uint8_t CPU::CPX()
@@ -399,8 +444,8 @@ uint8_t CPU::INX()
 uint8_t CPU::INY()
 {
     Y = Y + 1;
-    SetFlag(Z, X == 0);
-    SetFlag(N, X & 0x80);
+    SetFlag(Z, Y == 0);
+    SetFlag(N, Y & 0x80);
     return 0;
 }
 
@@ -410,9 +455,15 @@ uint8_t CPU::JMP()
     return 0;
 }
 
-// @Implement JSR
 uint8_t CPU::JSR()
 {
+    PC--;
+
+    Push(PC >> 8);
+    Push(PC & 0x00FF);
+
+    PC = addr_abs;
+    
     return 0;
 }
 
@@ -445,14 +496,18 @@ uint8_t CPU::LDY()
 
 uint8_t CPU::LSR()
 {
-    uint8_t m = bus->Read(addr_abs);
+    uint8_t m = (opcode == 0x4A) ? A : bus->Read(addr_abs);
     uint8_t result = m >> 1;
 
     SetFlag(C, m & 0x01);
     SetFlag(Z, result == 0);
     SetFlag(N, 0);
 
-    bus->Write(addr_abs, result);
+    // @Think whether this is the right way to do things
+    if (opcode == 0x4A)
+        A = result;
+    else
+        bus->Write(addr_abs, result);
     return 0;
 }
 
@@ -470,72 +525,102 @@ uint8_t CPU::ORA()
     return 1;
 }
 
-// @Implemente PHA
 uint8_t CPU::PHA()
 {
+    Push(A);
     return 0;
 }
 
-// @Implemente PHP
 uint8_t CPU::PHP()
 {
+    Push(SR | B | O);
     return 0;
 }
 
-// @Implemente PLA
 uint8_t CPU::PLA()
 {
+    A = Pop();
+
+    SetFlag(Z, A == 0);
+    SetFlag(N, A & 0x80);
+    
     return 0;
 }
 
-// @Implemente PLP
 uint8_t CPU::PLP()
 {
+    SR = Pop();
+    SetFlag(B, 0);
+    SetFlag(O, 1);
     return 0;
 }
 
 uint8_t CPU::ROL()
 {
-    uint8_t m = bus->Read(addr_abs);
+    uint8_t m = (opcode == 0x2A) ? A : bus->Read(addr_abs);
     uint16_t result = (m << 1) | GetFlag(C);
 
     SetFlag(C, result & 0xFF00);
     SetFlag(Z, (result & 0x00FF) == 0);
     SetFlag(N, result & 0x0080);
 
-    bus->Write(addr_abs, result & 0x00FF);
+    // @Think whether this is the right way to do things
+    if (opcode == 0x2A)
+        A = result;
+    else
+        bus->Write(addr_abs, result & 0x00FF);
     return 0;
 }
 
 uint8_t CPU::ROR()
 {
-    uint8_t m = bus->Read(addr_abs);
+    uint8_t m = (opcode == 0x6A) ? A : bus->Read(addr_abs);
     uint16_t result = (GetFlag(C) << 7) | (m >> 1);
 
     SetFlag(C, m & 0x01);
     SetFlag(Z, result == 0);
     SetFlag(N, result & 0x80);
 
-    bus->Write(addr_abs, result);
+    // @Think whether this is the right way to do things
+    if (opcode == 0x6A)
+        A = result;
+    else
+        bus->Write(addr_abs, result);
     return 0;
 }
 
-// @Implement RTI
 uint8_t CPU::RTI()
 {
+    SetFlag(B, 0);
+    SetFlag(O, 1);
+
+    SR = Pop();
+
+    SetFlag(B, 0);
+    SetFlag(O, 1);
+
+    uint8_t lo = Pop();
+    uint8_t hi = Pop();
+
+    PC = (hi << 8) | lo;
+    
     return 0;
 }
 
-// @Implement RTS
 uint8_t CPU::RTS()
 {
+    uint8_t lo = Pop();
+    uint8_t hi = Pop();
+
+    PC = (hi << 8) | lo;
+    PC++;
     return 0;
 }
 
 uint8_t CPU::SBC()
 {
-    uint8_t m = bus->Read(addr_abs) ^ 0xFF;
-    uint16_t result = A + m + GetFlag(C);
+    uint8_t m = bus->Read(addr_abs);
+    uint16_t result = A + (m ^ 0xFF) + GetFlag(C);
 
     SetFlag(C, result & 0xFF00);
     SetFlag(Z, (result & 0x00FF) == 0);
@@ -659,7 +744,7 @@ void CPU::InitializeLookup()
     lookup[0x31] = { "AND", &CPU::AND, &CPU::IZY, 5 };
 
     // ASL
-    lookup[0x0A] = { "ASL", &CPU::ASL, &CPU::IMP, 2 };
+    lookup[0x0A] = { "ASL", &CPU::ASL, &CPU::ACC, 2 };
     lookup[0x06] = { "ASL", &CPU::ASL, &CPU::ZP0, 5 };
     lookup[0x16] = { "ASL", &CPU::ASL, &CPU::ZPX, 6 };
     lookup[0x0E] = { "ASL", &CPU::ASL, &CPU::ABS, 6 };
@@ -770,7 +855,7 @@ void CPU::InitializeLookup()
     lookup[0xBC] = { "LDY", &CPU::LDY, &CPU::ABX, 4 };
 
     // LSR
-    lookup[0x4A] = { "LSR", &CPU::LSR, &CPU::IMP, 2 };
+    lookup[0x4A] = { "LSR", &CPU::LSR, &CPU::ACC, 2 };
     lookup[0x46] = { "LSR", &CPU::LSR, &CPU::ZP0, 5 };
     lookup[0x56] = { "LSR", &CPU::LSR, &CPU::ZPX, 6 };
     lookup[0x4E] = { "LSR", &CPU::LSR, &CPU::ABS, 6 };
@@ -796,14 +881,14 @@ void CPU::InitializeLookup()
     lookup[0x28] = { "PLP", &CPU::PLP, &CPU::IMP, 4 };
 
     // ROL
-    lookup[0x2A] = { "ROL", &CPU::ROL, &CPU::IMP, 2 };
+    lookup[0x2A] = { "ROL", &CPU::ROL, &CPU::ACC, 2 };
     lookup[0x26] = { "ROL", &CPU::ROL, &CPU::ZP0, 5 };
     lookup[0x36] = { "ROL", &CPU::ROL, &CPU::ZPX, 6 };
     lookup[0x2E] = { "ROL", &CPU::ROL, &CPU::ABS, 6 };
     lookup[0x3E] = { "ROL", &CPU::ROL, &CPU::ABX, 7 };
 
     // ROR
-    lookup[0x6A] = { "ROR", &CPU::ROR, &CPU::IMP, 2 };
+    lookup[0x6A] = { "ROR", &CPU::ROR, &CPU::ACC, 2 };
     lookup[0x66] = { "ROR", &CPU::ROR, &CPU::ZP0, 5 };
     lookup[0x76] = { "ROR", &CPU::ROR, &CPU::ZPX, 6 };
     lookup[0x6E] = { "ROR", &CPU::ROR, &CPU::ABS, 6 };

@@ -4,14 +4,14 @@
 #include "bus.h"
 
 enum Flags {
-    C = (1 << 0),
-    Z = (1 << 1),
-    I = (1 << 2),
-    D = (1 << 3),
-    B = (1 << 4),
-    O = (1 << 5),
-    V = (1 << 6),
-    N = (1 << 7)
+    C = (1 << 0), // carry
+    Z = (1 << 1), // zero
+    I = (1 << 2), // interrupt disable
+    D = (1 << 3), // decimal
+    B = (1 << 4), // NMI or IRQ => 0; BRK or PHP => 1
+    O = (1 << 5), // always 1
+    V = (1 << 6), // overflow
+    N = (1 << 7)  // negative
 };
 
 class CPU {
@@ -38,12 +38,15 @@ public:
 private:
     uint8_t GetFlag(Flags flag);
     void SetFlag(Flags flag, bool value);
+    void Push(uint8_t data);
+    uint8_t Pop();
 
 private:
     // addressing modes
     uint8_t ABS();
     uint8_t ABX();
     uint8_t ABY();
+    uint8_t ACC();
     uint8_t IMP();
     uint8_t IMM();
     uint8_t IND();
